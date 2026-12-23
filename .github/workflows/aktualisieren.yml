@@ -1,0 +1,40 @@
+name: Produktdaten aktualisieren
+
+on:
+  schedule:
+    # Sonntags früh
+    - cron: "23 2 * * 0"
+  push:
+    paths: ["*.py", ".github/workflows/aktualisieren.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: aktualisieren
+
+jobs:
+  aktualisieren:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install --quiet duckdb
+      - name: Export laden
+        run: curl -fsSL --retry 3 -A "Wampe-Daten/1.0 (+https://github.com/${{ github.repository }})" -o food.parquet "https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet?download=true"
+      - name: Filtern
+        run: python filtern.py food.parquet produkte.bin
+      - name: Prüfen
+        run: python pruefen.py produkte.bin
+      - name: Veröffentlichen (ersetzt die vorige Datei)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view aktuell >/dev/null 2>&1 || gh release create aktuell --title "Aktuelle Produktdaten" --notes "Wird wöchentlich ersetzt. Enthält Daten von Open Food Facts, verfügbar unter der Open Database License (ODbL)."
+          gh release upload aktuell produkte.bin --clobber
+      - name: Stand festhalten
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add stand.json
+          git diff --cached --quiet || (git commit -m "Stand $(python -c 'import json; print(json.load(open("stand.json"))["datum"])')" && git pull --rebase && git push)
